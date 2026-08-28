@@ -1,0 +1,37 @@
+{
+    "channel_names": {
+        "0": "t1c",
+        "1": "t1n",
+        "2": "t2f",
+        "3": "t2w"
+    },
+    "labels": {
+        "background": 0,
+        "WT": [
+            1,
+            2,
+            3,
+            4
+        ],
+        "TC": [
+            1,
+            3,
+            4
+        ],
+        "ET": 3,
+        "RC": 4
+    },
+    "numTraining": 1295,
+    "file_ending": ".nii.gz",
+    "licence": "See BraTS challenge terms",
+    "converted_by": "Please enter your name, especially when sharing datasets with others in a common infrastructure!",
+    "name": "Dataset301_BraTS2025MET",
+    "reference": "BraTS 2025/2026 MET Task 1",
+    "description": "Converted from BraTS-MET raw folders. label_mode=regions, file_op=copy. Raw labels are 1=NETC, 2=SNFH, 3=ET, 4=RC.",
+    "regions_class_order": [
+        2,
+        1,
+        3,
+        4
+    ]
+}

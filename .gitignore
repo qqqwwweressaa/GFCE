@@ -1,3 +1,6 @@
 
 models/**/checkpoint_final.pth
 *.pth
+
+models/**/checkpoint_final.pth
+models/**/*.pth
