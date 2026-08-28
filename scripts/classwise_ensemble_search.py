@@ -16,6 +16,7 @@ DEFAULT_ALC_WEIGHTS = {1: 0.5, 2: 0.4, 3: 0.7, 4: 0.1}
 DEFAULT_THRESHOLDS = {1: 0.35, 2: 0.30, 3: 0.25, 4: 0.20}
 DEFAULT_MIN_VOXELS = {1: 0, 2: 0, 3: 6, 4: 8}
 DEFAULT_KEEP_TOPK = {1: 0, 2: 0, 3: 0, 4: 3}
+REGION_TO_ATOMIC_LABEL = {"WT": 2, "TC": 1, "ET": 3, "RC": 4}
 
 
 def parse_args() -> argparse.Namespace:
@@ -108,7 +109,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--search",
         action="store_true",
-        help="Enable label-wise search on OOF validation GT.",
+        help="Enable class-wise search on OOF validation GT.",
     )
     parser.add_argument(
         "--weight-candidates",
@@ -615,6 +616,28 @@ def search_label_weight_threshold(
     return best_w, best_thr, best_score
 
 
+def resolve_region_search_items(
+    labels: Sequence[int],
+    region_channels: Dict[str, int],
+) -> List[Tuple[int, str, int]]:
+    label_set = set(int(lb) for lb in labels)
+    items: List[Tuple[int, str, int]] = []
+    for region_name, atomic_label in REGION_TO_ATOMIC_LABEL.items():
+        if atomic_label not in label_set:
+            continue
+        if region_name not in region_channels:
+            raise ValueError(
+                f"--region-channels missing '{region_name}' required for atomic label {atomic_label}"
+            )
+        items.append((int(atomic_label), region_name, int(region_channels[region_name])))
+    if not items:
+        raise ValueError(
+            f"No searchable region channels for labels={list(labels)}. "
+            f"Expected overlap with atomic labels {sorted(REGION_TO_ATOMIC_LABEL.values())}."
+        )
+    return items
+
+
 def write_csv(path: Path, rows: List[Dict[str, object]]) -> None:
     if not rows:
         return
@@ -782,8 +805,6 @@ def main() -> None:
     if args.search:
         if args.gt_dir is None:
             raise ValueError("--search requires --gt-dir")
-        if args.from_regions:
-            raise ValueError("--search is not supported with --from-regions yet. Please run fixed-parameter inference.")
         weight_candidates = parse_float_list(args.weight_candidates)
         threshold_candidates = parse_float_list(args.threshold_candidates)
         print(
@@ -791,27 +812,52 @@ def main() -> None:
             f"weights={len(weight_candidates)}, thresholds={len(threshold_candidates)}",
             flush=True,
         )
-        for lb_idx, lb in enumerate(labels, start=1):
-            label_search_start = time.time()
-            best_w, best_thr, best_score = search_label_weight_threshold(
-                label=lb,
-                label_channel=label_channels[lb],
-                case_meta=case_meta,
-                prob_key=args.prob_key,
-                prob_spatial_order=args.prob_spatial_order,
-                min_voxels=min_voxels[lb],
-                keep_topk=keep_topk[lb],
-                weight_candidates=weight_candidates,
-                threshold_candidates=threshold_candidates,
-                progress_every=args.progress_every,
-            )
-            weights[lb], thresholds[lb] = best_w, best_thr
-            print(
-                f"[SEARCH] label={lb} best_weight={best_w:.3f} best_thr={best_thr:.3f} "
-                f"mean_dice={best_score:.5f} elapsed={format_duration(time.time() - label_search_start)} "
-                f"({lb_idx}/{len(labels)})",
-                flush=True,
-            )
+        if args.from_regions:
+            region_items = resolve_region_search_items(labels=labels, region_channels=region_channels)
+            for lb_idx, (lb, region_name, region_ch) in enumerate(region_items, start=1):
+                label_search_start = time.time()
+                best_w, best_thr, best_score = search_label_weight_threshold(
+                    label=lb,
+                    label_channel=region_ch,
+                    case_meta=case_meta,
+                    prob_key=args.prob_key,
+                    prob_spatial_order=args.prob_spatial_order,
+                    min_voxels=min_voxels[lb],
+                    keep_topk=keep_topk[lb],
+                    weight_candidates=weight_candidates,
+                    threshold_candidates=threshold_candidates,
+                    progress_every=args.progress_every,
+                )
+                weights[lb], thresholds[lb] = best_w, best_thr
+                print(
+                    f"[SEARCH] label={lb} region={region_name} region_ch={region_ch} "
+                    f"best_weight={best_w:.3f} best_thr={best_thr:.3f} "
+                    f"mean_dice={best_score:.5f} elapsed={format_duration(time.time() - label_search_start)} "
+                    f"({lb_idx}/{len(region_items)})",
+                    flush=True,
+                )
+        else:
+            for lb_idx, lb in enumerate(labels, start=1):
+                label_search_start = time.time()
+                best_w, best_thr, best_score = search_label_weight_threshold(
+                    label=lb,
+                    label_channel=label_channels[lb],
+                    case_meta=case_meta,
+                    prob_key=args.prob_key,
+                    prob_spatial_order=args.prob_spatial_order,
+                    min_voxels=min_voxels[lb],
+                    keep_topk=keep_topk[lb],
+                    weight_candidates=weight_candidates,
+                    threshold_candidates=threshold_candidates,
+                    progress_every=args.progress_every,
+                )
+                weights[lb], thresholds[lb] = best_w, best_thr
+                print(
+                    f"[SEARCH] label={lb} best_weight={best_w:.3f} best_thr={best_thr:.3f} "
+                    f"mean_dice={best_score:.5f} elapsed={format_duration(time.time() - label_search_start)} "
+                    f"({lb_idx}/{len(labels)})",
+                    flush=True,
+                )
 
     casewise_rows: List[Dict[str, object]] = []
     processed_case_ids: List[str] = []
